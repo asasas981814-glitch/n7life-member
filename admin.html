@@ -99,11 +99,11 @@
                     <div id="selected-member-balance-preview" class="mt-2 grid grid-cols-2 gap-2 text-[11px]"></div>
                 </div>
 
-                <!-- 錢包加扣款（下拉選單 + 優先扣不可提領） -->
+                <!-- 錢包加扣款（下拉選單 + 優先扣不可提領 + 允許扣成負數） -->
                 <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
                     <div class="flex justify-between items-center mb-2.5">
                         <h3 class="text-xs font-bold text-slate-800">💰 錢包加扣款操作</h3>
-                        <span class="text-[10px] text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded font-bold">優先扣不可提領</span>
+                        <span class="text-[10px] text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded font-bold">優先扣不可提領・可為負</span>
                     </div>
                     <div class="space-y-2.5">
                         <div class="grid grid-cols-2 gap-2">
@@ -111,8 +111,8 @@
                                 <label class="text-[11px] text-slate-500 font-medium">操作類型</label>
                                 <select id="admin-tx-type" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800 outline-none">
                                     <option value="儲值">➕ 儲值 (入不可提領)</option>
-                                    <option value="抽賞">➖ 抽賞 (扣款)</option>
-                                    <option value="消費">➖ 消費 (扣款)</option>
+                                    <option value="抽賞">➖ 抽賞 (扣款・可負)</option>
+                                    <option value="消費">➖ 消費 (扣款・可負)</option>
                                     <option value="提領結算">💵 提領結算 (扣可提領)</option>
                                 </select>
                             </div>
@@ -252,12 +252,12 @@
         let selectedShippingMemberFilter = 'ALL';
         let currentModalUserPhone = null;
 
-        // 取得會員拆分金額（相容舊資料結構）
+        // 取得會員拆分金額（支援負數餘額與舊資料結構相容）
         function getUserBalances(u) {
             const wBal = u.withdrawable_balance !== undefined && u.withdrawable_balance !== null ? Number(u.withdrawable_balance) : 0;
             const nwBal = (u.non_withdrawable_balance !== undefined && u.non_withdrawable_balance !== null)
                 ? Number(u.non_withdrawable_balance)
-                : Math.max(0, Number(u.balance || 0) - wBal);
+                : Number(u.balance || 0) - wBal;
             return {
                 withdrawable: wBal,
                 nonWithdrawable: nwBal,
@@ -343,7 +343,6 @@
             pendingPrizesList.sort((a, b) => b.timestamp - a.timestamp);
             shippedPrizesList.sort((a, b) => b.timestamp - a.timestamp);
 
-            // 統計目前尚有待出貨賞品的會員名單
             const membersWithPending = {};
             pendingPrizesList.forEach(p => {
                 if (!membersWithPending[p.userPhone]) {
@@ -447,8 +446,8 @@
                             <div>
                                 <div class="font-bold text-slate-800">${u.name} <span class="text-slate-500 font-normal">(${u.phone})</span></div>
                                 <div class="text-[10px] text-slate-500 mt-0.5">
-                                    不可提領: <span class="text-indigo-600 font-bold">$${bals.nonWithdrawable.toLocaleString()}</span> | 
-                                    可提領: <span class="text-emerald-600 font-bold">$${bals.withdrawable.toLocaleString()}</span>
+                                    不可提領: <span class="${bals.nonWithdrawable < 0 ? 'text-rose-600' : 'text-indigo-600'} font-bold">$${bals.nonWithdrawable.toLocaleString()}</span> | 
+                                    可提領: <span class="${bals.withdrawable < 0 ? 'text-rose-600' : 'text-emerald-600'} font-bold">$${bals.withdrawable.toLocaleString()}</span>
                                 </div>
                                 <div class="text-[10px] text-slate-400 mt-0.5">
                                     累積點數: <span class="text-amber-600 font-bold">${(u.points || 0).toLocaleString()} Pts</span>
@@ -495,17 +494,17 @@
                 previewBox.innerHTML = `
                     <div class="bg-white/80 px-2.5 py-1.5 rounded-lg border border-indigo-200/70">
                         <span class="text-slate-500">🔒 不可提領：</span>
-                        <span class="font-bold text-indigo-700">$${bals.nonWithdrawable.toLocaleString()}</span>
+                        <span class="font-bold ${bals.nonWithdrawable < 0 ? 'text-rose-600' : 'text-indigo-700'}">$${bals.nonWithdrawable.toLocaleString()}</span>
                     </div>
                     <div class="bg-white/80 px-2.5 py-1.5 rounded-lg border border-emerald-200/70">
                         <span class="text-slate-500">💵 可提領：</span>
-                        <span class="font-bold text-emerald-600">$${bals.withdrawable.toLocaleString()}</span>
+                        <span class="font-bold ${bals.withdrawable < 0 ? 'text-rose-600' : 'text-emerald-600'}">$${bals.withdrawable.toLocaleString()}</span>
                     </div>
                 `;
             }
         }
 
-        // 錢包加扣款（優先扣除不可提領金額）
+        // 錢包加扣款（優先扣除不可提領金額；抽賞/消費若總額不足仍可扣款並變為負數）
         async function adminAdjustWallet() {
             const phone = currentlySelectedPhone;
             const txType = document.getElementById('admin-tx-type').value;
@@ -539,28 +538,29 @@
                 signedAmount = -rawAmount;
                 detailNote = '扣除可提領';
             } else {
-                // 「抽賞」或「消費」：優先扣除不可提領金額
-                if (bals.total < rawAmount) {
-                    alert(`❌ 該會員總餘額不足！\n目前總餘額為：$${bals.total.toLocaleString()}（不可提領 $${bals.nonWithdrawable} + 可提領 $${bals.withdrawable}）`);
-                    return;
-                }
-
+                // 「抽賞」或「消費」：優先扣不可提領，不足部分扣可提領（可變為負數）
                 if (newNonWithdrawable >= rawAmount) {
                     newNonWithdrawable -= rawAmount;
                     detailNote = `扣不可提領 $${rawAmount}`;
-                } else {
+                } else if (newNonWithdrawable > 0) {
                     const deductNW = newNonWithdrawable;
                     const deductW = rawAmount - deductNW;
                     newNonWithdrawable = 0;
                     newWithdrawable -= deductW;
-                    detailNote = deductNW > 0
-                        ? `扣不可提領 $${deductNW} + 可提領 $${deductW}`
-                        : `扣可提領 $${deductW}`;
+                    detailNote = `扣不可提領 $${deductNW} + 可提領 $${deductW}`;
+                } else {
+                    // 不可提領為 0 或已為負數時，直接從可提領扣除（允許變為負數）
+                    newWithdrawable -= rawAmount;
+                    detailNote = `扣可提領 $${rawAmount}`;
                 }
                 signedAmount = -rawAmount;
             }
 
             const newTotal = newNonWithdrawable + newWithdrawable;
+            if (newTotal < 0 && signedAmount < 0) {
+                detailNote += ` (錢包已為負數: $${newTotal.toLocaleString()})`;
+            }
+
             const descText = customReason
                 ? `[${txType}] ${customReason} (${detailNote})`
                 : `[${txType}] ${detailNote}`;
@@ -592,7 +592,7 @@
             document.getElementById('admin-amount').value = '';
             document.getElementById('admin-reason').value = '';
             await loadAdminData();
-            alert(`✅ ${txType}操作成功！\n${detailNote}`);
+            alert(`✅ ${txType}操作成功！\n${detailNote}\n目前總餘額：$${newTotal.toLocaleString()}`);
         }
 
         async function adminIssuePrize() {
@@ -752,7 +752,6 @@
             viewMemberDetail(phone);
         }
 
-        // 渲染會員詳細狀態中的完整交易明細（支援月份篩選）
         function renderModalWalletTransactions(monthFilter = 'ALL') {
             const u = allMembers.find(item => item.phone === currentModalUserPhone);
             if (!u) return;
@@ -811,7 +810,6 @@
             const cards = u.cards || {};
             const bals = getUserBalances(u);
 
-            // 整理所有出現過的交易月份（由新到舊）
             const monthsSet = new Set();
             wallets.forEach(w => {
                 const ym = extractYearMonth(w.time);
@@ -823,11 +821,11 @@
                 <div class="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-100 text-center">
                     <div class="bg-white p-2 rounded-xl border border-slate-100">
                         <div class="text-[10px] text-slate-400">🔒 不可提領餘額</div>
-                        <div class="text-sm font-bold text-indigo-600">NT$ ${bals.nonWithdrawable.toLocaleString()}</div>
+                        <div class="text-sm font-bold ${bals.nonWithdrawable < 0 ? 'text-rose-600' : 'text-indigo-600'}">NT$ ${bals.nonWithdrawable.toLocaleString()}</div>
                     </div>
                     <div class="bg-white p-2 rounded-xl border border-slate-100">
                         <div class="text-[10px] text-slate-400">💵 可提領餘額</div>
-                        <div class="text-sm font-bold text-emerald-600">NT$ ${bals.withdrawable.toLocaleString()}</div>
+                        <div class="text-sm font-bold ${bals.withdrawable < 0 ? 'text-rose-600' : 'text-emerald-600'}">NT$ ${bals.withdrawable.toLocaleString()}</div>
                     </div>
                     <div class="bg-white p-2 rounded-xl border border-slate-100">
                         <div class="text-[10px] text-slate-400">💎 累積點數餘額</div>
