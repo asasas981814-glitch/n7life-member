@@ -10,7 +10,7 @@
     <style>
         body { font-family: 'Noto Sans TC', sans-serif; background-color: #0f172a; }
         .tab-btn { transition: all 0.2s ease; }
-        .tab-active { background-color: #ffffff; color: #4f46e5; font-weight: 700; shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+        .tab-active { background-color: #ffffff; color: #4f46e5; font-weight: 700; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
         .tab-inactive { color: #64748b; }
         .tab-inactive:hover { color: #1e293b; background-color: rgba(255,255,255,0.5); }
     </style>
@@ -56,7 +56,7 @@
                         <h3 class="text-sm font-bold text-slate-800">📋 已註冊會員總清單</h3>
                         <span id="member-count-badge" class="text-[10px] bg-indigo-50 text-indigo-600 px-2.5 py-0.5 rounded-full font-bold">共 0 人</span>
                     </div>
-                    <p class="text-[11px] text-slate-400 mb-3">可點擊「🔍 詳細狀態」檢視會員的錢包、賞品、折價券與字卡背包狀況。</p>
+                    <p class="text-[11px] text-slate-400 mb-3">可點擊「🔍 詳細狀態」檢視會員的雙錢包餘額、完整交易明細、賞品與折價券狀況。</p>
                     <div id="member-list-container" class="space-y-2 max-h-[62vh] overflow-y-auto pr-1"></div>
                 </div>
             </div>
@@ -65,12 +65,20 @@
             <div id="tab-content-shipping" class="space-y-4 hidden">
                 <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-4">
                     <div>
-                        <h3 class="text-sm font-bold text-slate-800 mb-1 flex justify-between items-center">
-                            <span>⏳ 待出貨 / 待處理賞品 (最新到最舊)</span>
+                        <h3 class="text-sm font-bold text-slate-800 mb-2 flex justify-between items-center">
+                            <span>⏳ 待出貨 / 待處理賞品</span>
                             <span id="pending-count-badge" class="text-[10px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full font-bold">0 件</span>
                         </h3>
-                        <p class="text-[11px] text-slate-400 mb-2.5">點擊「完成寄送」將可把賞品歸類至歷史紀錄。</p>
-                        <div id="admin-pending-prizes" class="space-y-2 max-h-[35vh] overflow-y-auto pr-1"></div>
+
+                        <!-- 篩選尚有待出貨賞品的會員下拉選單 -->
+                        <div class="bg-amber-50/80 border border-amber-200/80 p-2.5 rounded-xl mb-3">
+                            <label class="text-[11px] font-bold text-amber-900 block mb-1">👤 篩選尚有賞品的會員（檢視該會員總賞品）</label>
+                            <select id="shipping-member-filter" onchange="filterShippingByMember(this.value)" class="w-full px-3 py-2 bg-white border border-amber-200 rounded-lg text-xs font-bold text-slate-800 outline-none">
+                                <option value="ALL">全部尚有待出貨賞品的會員</option>
+                            </select>
+                        </div>
+
+                        <div id="admin-pending-prizes" class="space-y-2 max-h-[34vh] overflow-y-auto pr-1"></div>
                     </div>
 
                     <div class="pt-3 border-t border-slate-100">
@@ -78,37 +86,50 @@
                             <span>📦 歷史紀錄 (已寄送 / 已回收 - 最新到最舊)</span>
                             <span id="shipped-count-badge" class="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-bold">0 件</span>
                         </h3>
-                        <div id="admin-shipped-prizes" class="space-y-2 max-h-[22vh] overflow-y-auto pr-1"></div>
+                        <div id="admin-shipped-prizes" class="space-y-2 max-h-[20vh] overflow-y-auto pr-1"></div>
                     </div>
                 </div>
             </div>
 
-            <!-- 分頁 3：錢包、賞品發放、集點卡異動 -->
+            <!-- 分頁 3：錢包、賞品發放、點數異動 -->
             <div id="tab-content-wallet" class="space-y-4 hidden">
                 <div class="bg-indigo-50 border border-indigo-100 p-3 rounded-2xl">
                     <label class="text-xs font-bold text-indigo-900 block mb-1">🎯 當前操作目標會員</label>
                     <select id="admin-target-phone" onchange="syncSelectedMember(this.value)" class="w-full px-3 py-2 bg-white border border-indigo-200 rounded-xl text-sm font-bold text-indigo-900 outline-none"></select>
+                    <div id="selected-member-balance-preview" class="mt-2 grid grid-cols-2 gap-2 text-[11px]"></div>
                 </div>
 
-                <!-- 錢包加扣款 -->
+                <!-- 錢包加扣款（下拉選單 + 優先扣不可提領） -->
                 <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-                    <h3 class="text-xs font-bold text-slate-800 mb-2.5">💰 錢包加扣款</h3>
+                    <div class="flex justify-between items-center mb-2.5">
+                        <h3 class="text-xs font-bold text-slate-800">💰 錢包加扣款操作</h3>
+                        <span class="text-[10px] text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded font-bold">優先扣不可提領</span>
+                    </div>
                     <div class="space-y-2.5">
                         <div class="grid grid-cols-2 gap-2">
                             <div>
-                                <label class="text-[11px] text-slate-500">金額 (+加款 / -扣款)</label>
-                                <input type="number" id="admin-amount" placeholder="500 或 -200" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs outline-none">
+                                <label class="text-[11px] text-slate-500 font-medium">操作類型</label>
+                                <select id="admin-tx-type" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800 outline-none">
+                                    <option value="儲值">➕ 儲值 (入不可提領)</option>
+                                    <option value="抽賞">➖ 抽賞 (扣款)</option>
+                                    <option value="消費">➖ 消費 (扣款)</option>
+                                    <option value="提領結算">💵 提領結算 (扣可提領)</option>
+                                </select>
                             </div>
                             <div>
-                                <label class="text-[11px] text-slate-500">異動說明</label>
-                                <input type="text" id="admin-reason" placeholder="例如: 活動贈點" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs outline-none">
+                                <label class="text-[11px] text-slate-500 font-medium">金額 (請輸入正數)</label>
+                                <input type="number" id="admin-amount" min="1" placeholder="例如: 500" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs font-bold outline-none">
                             </div>
                         </div>
-                        <button onclick="adminAdjustWallet()" class="w-full bg-indigo-600 text-white py-2 rounded-xl text-xs font-bold hover:bg-indigo-700 transition">確認執行加扣款</button>
+                        <div>
+                            <label class="text-[11px] text-slate-500 font-medium">備註說明 <span class="text-slate-400">(選填，不強制填寫)</span></label>
+                            <input type="text" id="admin-reason" placeholder="可留空，或輸入例如：一番賞 5 抽" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs outline-none">
+                        </div>
+                        <button onclick="adminAdjustWallet()" class="w-full bg-indigo-600 text-white py-2.5 rounded-xl text-xs font-bold hover:bg-indigo-700 transition shadow-sm">確認執行錢包異動</button>
                     </div>
                 </div>
 
-                <!-- 發放賞品 (含回收換儲值金選項) -->
+                <!-- 發放賞品 (含回收換可提領金額選項) -->
                 <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
                     <h3 class="text-xs font-bold text-slate-800 mb-2.5">🎁 發放賞品至會員賞品櫃</h3>
                     <div class="space-y-3">
@@ -117,17 +138,16 @@
                             <input type="text" id="admin-prize-name" placeholder="例如: A賞 - 終極限定公仔" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs outline-none">
                         </div>
 
-                        <!-- 回收設定選項 -->
                         <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/60 space-y-2">
                             <div class="flex items-center justify-between">
-                                <label class="text-xs font-bold text-slate-700">允許會員回收換儲值金？</label>
+                                <label class="text-xs font-bold text-slate-700">允許會員回收換可提領金？</label>
                                 <select id="admin-prize-recyclable" onchange="toggleRecycleInput(this.value)" class="px-2 py-1 bg-white border rounded-lg text-xs font-bold outline-none">
                                     <option value="false">❌ 不可回收</option>
                                     <option value="true">✅ 允許回收</option>
                                 </select>
                             </div>
                             <div id="recycle-amount-box" class="hidden">
-                                <label class="text-[11px] text-slate-500">可回收折換儲值金額 (NT$)</label>
+                                <label class="text-[11px] text-slate-500">可回收折換可提領金額 (NT$)</label>
                                 <input type="number" id="admin-prize-recycle-value" placeholder="例如: 300" value="0" class="w-full mt-1 px-3 py-1.5 bg-white border rounded-lg text-xs outline-none font-bold text-emerald-600">
                             </div>
                         </div>
@@ -136,15 +156,15 @@
                     </div>
                 </div>
 
-                <!-- 集點卡加點 -->
+                <!-- 點數餘額調整（累積制） -->
                 <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-                    <h3 class="text-xs font-bold text-slate-800 mb-2.5">✦ 集點卡調整</h3>
+                    <h3 class="text-xs font-bold text-slate-800 mb-2.5">💎 點數餘額調整 (累積制)</h3>
                     <div class="space-y-2.5">
                         <div>
-                            <label class="text-[11px] text-slate-500">調整點數 (+1 或 -1)</label>
+                            <label class="text-[11px] text-slate-500">調整點數 (+加點 / -扣點)</label>
                             <input type="number" id="admin-point-val" value="1" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs outline-none">
                         </div>
-                        <button onclick="adminAdjustPoints()" class="w-full bg-amber-600 text-white py-2 rounded-xl text-xs font-bold hover:bg-amber-700 transition">調整集點卡點數</button>
+                        <button onclick="adminAdjustPoints()" class="w-full bg-amber-600 text-white py-2 rounded-xl text-xs font-bold hover:bg-amber-700 transition">確認調整點數餘額</button>
                     </div>
                 </div>
             </div>
@@ -202,7 +222,7 @@
 
     <!-- 會員詳細狀態檢視彈窗 Modal -->
     <div id="member-detail-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl relative max-h-[85vh] flex flex-col">
+        <div class="bg-white w-full max-w-md rounded-3xl p-5 shadow-2xl relative max-h-[88vh] flex flex-col">
             <div class="flex justify-between items-center pb-3 border-b border-slate-100">
                 <div>
                     <span class="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-bold">會員狀態總覽</span>
@@ -229,6 +249,37 @@
         let allMembers = [];
         let currentlySelectedPhone = null;
         let activeAdminTab = 'members';
+        let selectedShippingMemberFilter = 'ALL';
+        let currentModalUserPhone = null;
+
+        // 取得會員拆分金額（相容舊資料結構）
+        function getUserBalances(u) {
+            const wBal = u.withdrawable_balance !== undefined && u.withdrawable_balance !== null ? Number(u.withdrawable_balance) : 0;
+            const nwBal = (u.non_withdrawable_balance !== undefined && u.non_withdrawable_balance !== null)
+                ? Number(u.non_withdrawable_balance)
+                : Math.max(0, Number(u.balance || 0) - wBal);
+            return {
+                withdrawable: wBal,
+                nonWithdrawable: nwBal,
+                total: wBal + nwBal
+            };
+        }
+
+        // 從交易時間字串解析出 YYYY-MM 供月份篩選
+        function extractYearMonth(timeStr) {
+            if (!timeStr) return '未知月份';
+            const match = timeStr.match(/(\d{4})[\/\-](\d{1,2})/);
+            if (match) {
+                const year = match[1];
+                const month = match[2].padStart(2, '0');
+                return `${year}-${month}`;
+            }
+            const d = new Date(timeStr);
+            if (!isNaN(d.getTime())) {
+                return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            }
+            return '其他';
+        }
 
         function switchAdminTab(tabName) {
             activeAdminTab = tabName;
@@ -257,41 +308,18 @@
             }
         }
 
-        async function loadAdminData() {
-            const { data, error } = await _supabase.from('members').select('*');
-            if (error) {
-                alert('無法載入雲端資料');
-                return;
-            }
-            allMembers = data || [];
+        function filterShippingByMember(phone) {
+            selectedShippingMemberFilter = phone;
+            renderShippingLists();
+        }
 
-            const memberListContainer = document.getElementById('member-list-container');
-            document.getElementById('member-count-badge').innerText = `共 ${allMembers.length} 人`;
-            
-            if (allMembers.length === 0) {
-                memberListContainer.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">目前尚無會員註冊</p>`;
-            } else {
-                memberListContainer.innerHTML = allMembers.map(u => `
-                    <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-100 flex justify-between items-center text-xs">
-                        <div>
-                            <div class="font-bold text-slate-800">${u.name} <span class="text-slate-500 font-normal">(${u.phone})</span></div>
-                            <div class="text-[10px] text-slate-400 mt-0.5">餘額: <span class="text-indigo-600 font-bold">$${u.balance.toLocaleString()}</span> | 點數: <span class="text-amber-600">${u.points}點</span></div>
-                        </div>
-                        <div class="flex gap-1.5">
-                            <button onclick="viewMemberDetail('${u.phone}')" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-700 px-2.5 py-1.5 rounded-xl font-bold transition text-[11px]">🔍 詳細狀態</button>
-                            <button onclick="deleteMember('${u.phone}', '${u.name}')" class="bg-rose-100 hover:bg-rose-200 text-rose-700 px-2.5 py-1.5 rounded-xl font-bold transition text-[11px]">刪除</button>
-                        </div>
-                    </div>
-                `).join('');
-            }
-
+        function renderShippingLists() {
             const pendingContainer = document.getElementById('admin-pending-prizes');
             const shippedContainer = document.getElementById('admin-shipped-prizes');
             
             let pendingPrizesList = [];
             let shippedPrizesList = [];
 
-            // 彙整所有會員的賞品
             allMembers.forEach(u => {
                 const userPrizes = u.prizes || [];
                 userPrizes.forEach((p, pIdx) => {
@@ -300,7 +328,6 @@
                         userPhone: u.phone,
                         userName: u.name,
                         pIdx: pIdx,
-                        // 解析獲得時間以供排序 (若無時間則預設 0)
                         timestamp: p.id || (p.time ? new Date(p.time).getTime() : 0)
                     };
 
@@ -313,18 +340,44 @@
                 });
             });
 
-            // 依獲得/建立時間進行降序排序 (最新到最舊)
             pendingPrizesList.sort((a, b) => b.timestamp - a.timestamp);
             shippedPrizesList.sort((a, b) => b.timestamp - a.timestamp);
 
-            document.getElementById('pending-count-badge').innerText = `${pendingPrizesList.length} 件`;
+            // 統計目前尚有待出貨賞品的會員名單
+            const membersWithPending = {};
+            pendingPrizesList.forEach(p => {
+                if (!membersWithPending[p.userPhone]) {
+                    membersWithPending[p.userPhone] = {
+                        name: p.userName,
+                        phone: p.userPhone,
+                        count: 0
+                    };
+                }
+                membersWithPending[p.userPhone].count += 1;
+            });
+
+            const filterSelect = document.getElementById('shipping-member-filter');
+            const memberFilterList = Object.values(membersWithPending);
+            
+            if (selectedShippingMemberFilter !== 'ALL' && !membersWithPending[selectedShippingMemberFilter]) {
+                selectedShippingMemberFilter = 'ALL';
+            }
+
+            filterSelect.innerHTML = `<option value="ALL">全部尚有待出貨賞品的會員 (共 ${memberFilterList.length} 人 / ${pendingPrizesList.length} 件)</option>` +
+                memberFilterList.map(m => `<option value="${m.phone}">${m.name} (${m.phone}) — 待出貨共 ${m.count} 件賞品</option>`).join('');
+            filterSelect.value = selectedShippingMemberFilter;
+
+            const filteredPending = selectedShippingMemberFilter === 'ALL'
+                ? pendingPrizesList
+                : pendingPrizesList.filter(p => p.userPhone === selectedShippingMemberFilter);
+
+            document.getElementById('pending-count-badge').innerText = `${filteredPending.length} 件`;
             document.getElementById('shipped-count-badge').innerText = `${shippedPrizesList.length} 件`;
 
-            // 渲染待出貨清單
-            if (pendingPrizesList.length === 0) {
+            if (filteredPending.length === 0) {
                 pendingContainer.innerHTML = `<p class="text-xs text-slate-400 text-center py-4 bg-slate-50/50 rounded-xl">尚無待處理賞品</p>`;
             } else {
-                pendingContainer.innerHTML = pendingPrizesList.map(p => {
+                pendingContainer.innerHTML = filteredPending.map(p => {
                     const hasShipping = !!p.shippingInfo;
                     return `
                         <div class="bg-slate-50 p-3 rounded-xl border border-slate-100 flex flex-col gap-2 text-xs">
@@ -354,7 +407,6 @@
                 }).join('');
             }
 
-            // 渲染歷史紀錄清單
             if (shippedPrizesList.length === 0) {
                 shippedContainer.innerHTML = `<p class="text-xs text-slate-400 text-center py-3">無歷史紀錄</p>`;
             } else {
@@ -372,8 +424,51 @@
                     </div>
                 `).join('');
             }
+        }
 
-            const optionsHtml = allMembers.map(u => `<option value="${u.phone}">${u.name} (${u.phone}) - 餘額: $${u.balance} / 點數: ${u.points}點</option>`).join('');
+        async function loadAdminData() {
+            const { data, error } = await _supabase.from('members').select('*');
+            if (error) {
+                alert('無法載入雲端資料');
+                return;
+            }
+            allMembers = data || [];
+
+            const memberListContainer = document.getElementById('member-list-container');
+            document.getElementById('member-count-badge').innerText = `共 ${allMembers.length} 人`;
+            
+            if (allMembers.length === 0) {
+                memberListContainer.innerHTML = `<p class="text-xs text-slate-400 text-center py-4">目前尚無會員註冊</p>`;
+            } else {
+                memberListContainer.innerHTML = allMembers.map(u => {
+                    const bals = getUserBalances(u);
+                    return `
+                        <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-100 flex justify-between items-center text-xs">
+                            <div>
+                                <div class="font-bold text-slate-800">${u.name} <span class="text-slate-500 font-normal">(${u.phone})</span></div>
+                                <div class="text-[10px] text-slate-500 mt-0.5">
+                                    不可提領: <span class="text-indigo-600 font-bold">$${bals.nonWithdrawable.toLocaleString()}</span> | 
+                                    可提領: <span class="text-emerald-600 font-bold">$${bals.withdrawable.toLocaleString()}</span>
+                                </div>
+                                <div class="text-[10px] text-slate-400 mt-0.5">
+                                    累積點數: <span class="text-amber-600 font-bold">${(u.points || 0).toLocaleString()} Pts</span>
+                                </div>
+                            </div>
+                            <div class="flex gap-1.5">
+                                <button onclick="viewMemberDetail('${u.phone}')" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-700 px-2.5 py-1.5 rounded-xl font-bold transition text-[11px]">🔍 詳細狀態</button>
+                                <button onclick="deleteMember('${u.phone}', '${u.name}')" class="bg-rose-100 hover:bg-rose-200 text-rose-700 px-2.5 py-1.5 rounded-xl font-bold transition text-[11px]">刪除</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            renderShippingLists();
+
+            const optionsHtml = allMembers.map(u => {
+                const bals = getUserBalances(u);
+                return `<option value="${u.phone}">${u.name} (${u.phone}) - 總餘額: $${bals.total} / 點數: ${u.points || 0}Pts</option>`;
+            }).join('');
             
             document.getElementById('admin-target-phone').innerHTML = optionsHtml;
             document.getElementById('admin-marketing-target-phone').innerHTML = optionsHtml;
@@ -392,6 +487,112 @@
             const mktSel = document.getElementById('admin-marketing-target-phone');
             if (targetSel) targetSel.value = phone;
             if (mktSel) mktSel.value = phone;
+
+            const user = allMembers.find(u => u.phone === phone);
+            const previewBox = document.getElementById('selected-member-balance-preview');
+            if (user && previewBox) {
+                const bals = getUserBalances(user);
+                previewBox.innerHTML = `
+                    <div class="bg-white/80 px-2.5 py-1.5 rounded-lg border border-indigo-200/70">
+                        <span class="text-slate-500">🔒 不可提領：</span>
+                        <span class="font-bold text-indigo-700">$${bals.nonWithdrawable.toLocaleString()}</span>
+                    </div>
+                    <div class="bg-white/80 px-2.5 py-1.5 rounded-lg border border-emerald-200/70">
+                        <span class="text-slate-500">💵 可提領：</span>
+                        <span class="font-bold text-emerald-600">$${bals.withdrawable.toLocaleString()}</span>
+                    </div>
+                `;
+            }
+        }
+
+        // 錢包加扣款（優先扣除不可提領金額）
+        async function adminAdjustWallet() {
+            const phone = currentlySelectedPhone;
+            const txType = document.getElementById('admin-tx-type').value;
+            const rawAmount = parseInt(document.getElementById('admin-amount').value);
+            const customReason = document.getElementById('admin-reason').value.trim();
+
+            if (isNaN(rawAmount) || rawAmount <= 0) {
+                alert('請輸入大於 0 的有效金額！');
+                return;
+            }
+
+            const user = allMembers.find(u => u.phone === phone);
+            if (!user) return;
+
+            const bals = getUserBalances(user);
+            let newNonWithdrawable = bals.nonWithdrawable;
+            let newWithdrawable = bals.withdrawable;
+            let signedAmount = 0;
+            let detailNote = '';
+
+            if (txType === '儲值') {
+                newNonWithdrawable += rawAmount;
+                signedAmount = rawAmount;
+                detailNote = '存入不可提領';
+            } else if (txType === '提領結算') {
+                if (newWithdrawable < rawAmount) {
+                    alert(`❌ 該會員「可提領金額」不足！\n目前可提領餘額為：$${newWithdrawable.toLocaleString()}`);
+                    return;
+                }
+                newWithdrawable -= rawAmount;
+                signedAmount = -rawAmount;
+                detailNote = '扣除可提領';
+            } else {
+                // 「抽賞」或「消費」：優先扣除不可提領金額
+                if (bals.total < rawAmount) {
+                    alert(`❌ 該會員總餘額不足！\n目前總餘額為：$${bals.total.toLocaleString()}（不可提領 $${bals.nonWithdrawable} + 可提領 $${bals.withdrawable}）`);
+                    return;
+                }
+
+                if (newNonWithdrawable >= rawAmount) {
+                    newNonWithdrawable -= rawAmount;
+                    detailNote = `扣不可提領 $${rawAmount}`;
+                } else {
+                    const deductNW = newNonWithdrawable;
+                    const deductW = rawAmount - deductNW;
+                    newNonWithdrawable = 0;
+                    newWithdrawable -= deductW;
+                    detailNote = deductNW > 0
+                        ? `扣不可提領 $${deductNW} + 可提領 $${deductW}`
+                        : `扣可提領 $${deductW}`;
+                }
+                signedAmount = -rawAmount;
+            }
+
+            const newTotal = newNonWithdrawable + newWithdrawable;
+            const descText = customReason
+                ? `[${txType}] ${customReason} (${detailNote})`
+                : `[${txType}] ${detailNote}`;
+
+            if (!user.wallets) user.wallets = [];
+            user.wallets.push({
+                type: signedAmount >= 0 ? 'topup' : 'spend',
+                category: txType,
+                amount: signedAmount,
+                desc: descText,
+                time: new Date().toLocaleString()
+            });
+
+            const { error } = await _supabase
+                .from('members')
+                .update({
+                    balance: newTotal,
+                    withdrawable_balance: newWithdrawable,
+                    non_withdrawable_balance: newNonWithdrawable,
+                    wallets: user.wallets
+                })
+                .eq('phone', phone);
+
+            if (error) {
+                alert('更新失敗，請確認 Supabase 資料表欄位或稍後再試');
+                return;
+            }
+
+            document.getElementById('admin-amount').value = '';
+            document.getElementById('admin-reason').value = '';
+            await loadAdminData();
+            alert(`✅ ${txType}操作成功！\n${detailNote}`);
         }
 
         async function adminIssuePrize() {
@@ -551,43 +752,104 @@
             viewMemberDetail(phone);
         }
 
+        // 渲染會員詳細狀態中的完整交易明細（支援月份篩選）
+        function renderModalWalletTransactions(monthFilter = 'ALL') {
+            const u = allMembers.find(item => item.phone === currentModalUserPhone);
+            if (!u) return;
+
+            const wallets = (u.wallets || []).slice().reverse();
+            const filtered = monthFilter === 'ALL'
+                ? wallets
+                : wallets.filter(w => extractYearMonth(w.time) === monthFilter);
+
+            let totalIn = 0;
+            let totalOut = 0;
+            filtered.forEach(w => {
+                if (w.amount > 0) totalIn += w.amount;
+                if (w.amount < 0) totalOut += Math.abs(w.amount);
+            });
+
+            const listContainer = document.getElementById('modal-wallet-list');
+            const summaryContainer = document.getElementById('modal-wallet-summary');
+
+            if (summaryContainer) {
+                summaryContainer.innerHTML = `
+                    <span>共 <b>${filtered.length}</b> 筆</span>
+                    <span>入帳: <b class="text-emerald-600">+$${totalIn.toLocaleString()}</b> | 支出: <b class="text-rose-500">-$${totalOut.toLocaleString()}</b></span>
+                `;
+            }
+
+            if (listContainer) {
+                if (filtered.length === 0) {
+                    listContainer.innerHTML = '<p class="text-[11px] text-slate-400 text-center py-3">該月份無交易紀錄</p>';
+                } else {
+                    listContainer.innerHTML = filtered.map(w => `
+                        <div class="bg-white p-2 rounded-xl border border-slate-100 flex justify-between items-center text-[11px]">
+                            <div class="pr-2">
+                                <div class="font-medium text-slate-700">${w.desc}</div>
+                                <div class="text-[9px] text-slate-400">${w.time}</div>
+                            </div>
+                            <span class="font-bold whitespace-nowrap ${w.amount >= 0 ? 'text-emerald-600' : 'text-rose-500'}">
+                                ${w.amount >= 0 ? '+' : ''}${w.amount}
+                            </span>
+                        </div>
+                    `).join('');
+                }
+            }
+        }
+
         function viewMemberDetail(phone) {
             const u = allMembers.find(item => item.phone === phone);
             if (!u) return;
 
+            currentModalUserPhone = phone;
             document.getElementById('modal-user-name').innerText = `${u.name} (${u.phone})`;
 
             const prizes = u.prizes || [];
             const coupons = u.coupons || [];
             const wallets = u.wallets || [];
             const cards = u.cards || {};
+            const bals = getUserBalances(u);
+
+            // 整理所有出現過的交易月份（由新到舊）
+            const monthsSet = new Set();
+            wallets.forEach(w => {
+                const ym = extractYearMonth(w.time);
+                if (ym) monthsSet.add(ym);
+            });
+            const sortedMonths = Array.from(monthsSet).sort((a, b) => b.localeCompare(a));
 
             const contentHtml = `
-                <div class="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-100 text-center">
-                    <div>
-                        <div class="text-[10px] text-slate-400">錢包餘額</div>
-                        <div class="text-sm font-bold text-indigo-600">NT$ ${u.balance.toLocaleString()}</div>
+                <div class="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-100 text-center">
+                    <div class="bg-white p-2 rounded-xl border border-slate-100">
+                        <div class="text-[10px] text-slate-400">🔒 不可提領餘額</div>
+                        <div class="text-sm font-bold text-indigo-600">NT$ ${bals.nonWithdrawable.toLocaleString()}</div>
                     </div>
-                    <div>
-                        <div class="text-[10px] text-slate-400">集點卡</div>
-                        <div class="text-sm font-bold text-amber-600">${u.points} / 10 點</div>
+                    <div class="bg-white p-2 rounded-xl border border-slate-100">
+                        <div class="text-[10px] text-slate-400">💵 可提領餘額</div>
+                        <div class="text-sm font-bold text-emerald-600">NT$ ${bals.withdrawable.toLocaleString()}</div>
                     </div>
-                    <div>
-                        <div class="text-[10px] text-slate-400">帳號密碼</div>
-                        <div class="text-xs font-mono font-bold text-slate-700">${u.pwd}</div>
+                    <div class="bg-white p-2 rounded-xl border border-slate-100">
+                        <div class="text-[10px] text-slate-400">💎 累積點數餘額</div>
+                        <div class="text-sm font-bold text-amber-600">${(u.points || 0).toLocaleString()} Pts</div>
+                    </div>
+                    <div class="bg-white p-2 rounded-xl border border-slate-100">
+                        <div class="text-[10px] text-slate-400">🔑 帳號密碼</div>
+                        <div class="text-xs font-mono font-bold text-slate-700 mt-0.5">${u.pwd}</div>
                     </div>
                 </div>
 
+                <!-- 完整交易明細 + 月份篩選 -->
                 <div class="bg-slate-50 p-3 rounded-2xl border border-slate-100">
-                    <h4 class="font-bold text-slate-700 mb-2">🔤 持有字卡背包</h4>
-                    <div class="flex flex-wrap gap-1.5">
-                        ${Object.keys(cards).length === 0 ? '<p class="text-[11px] text-slate-400 py-1">目前無任何字卡</p>' : ''}
-                        ${Object.entries(cards).map(([char, qty]) => qty > 0 ? `
-                            <span class="bg-pink-100 text-pink-700 text-[11px] px-2.5 py-1 rounded-xl font-bold border border-pink-200">
-                                ${char} × ${qty}
-                            </span>
-                        ` : '').join('')}
+                    <div class="flex justify-between items-center mb-2">
+                        <h4 class="font-bold text-slate-700">💰 完整交易明細</h4>
+                        <select id="modal-wallet-month-filter" onchange="renderModalWalletTransactions(this.value)" class="px-2 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-indigo-700 outline-none">
+                            <option value="ALL">📅 全部月份</option>
+                            ${sortedMonths.map(m => `<option value="${m}">${m}</option>`).join('')}
+                        </select>
                     </div>
+                    <div id="modal-wallet-summary" class="flex justify-between items-center text-[10px] text-slate-500 bg-white px-2.5 py-1.5 rounded-lg border border-slate-100 mb-2"></div>
+                    <div id="modal-wallet-list" class="space-y-1.5 max-h-48 overflow-y-auto pr-1"></div>
                 </div>
 
                 <div class="bg-slate-50 p-3 rounded-2xl border border-slate-100">
@@ -637,25 +899,20 @@
                 </div>
 
                 <div class="bg-slate-50 p-3 rounded-2xl border border-slate-100">
-                    <h4 class="font-bold text-slate-700 mb-2">💰 交易明細 (最新 5 筆)</h4>
-                    ${wallets.length === 0 ? '<p class="text-[11px] text-slate-400 text-center py-2">無交易紀錄</p>' : ''}
-                    <div class="space-y-1.5">
-                        ${wallets.slice().reverse().slice(0, 5).map(w => `
-                            <div class="bg-white p-2 rounded-xl border border-slate-100 flex justify-between items-center text-[11px]">
-                                <div>
-                                    <div class="font-medium text-slate-700">${w.desc}</div>
-                                    <div class="text-[9px] text-slate-400">${w.time}</div>
-                                </div>
-                                <span class="font-bold ${w.amount >= 0 ? 'text-emerald-600' : 'text-rose-500'}">
-                                    ${w.amount >= 0 ? '+' : ''}${w.amount}
-                                </span>
-                            </div>
-                        `).join('')}
+                    <h4 class="font-bold text-slate-700 mb-2">🔤 持有字卡背包</h4>
+                    <div class="flex flex-wrap gap-1.5">
+                        ${Object.keys(cards).length === 0 ? '<p class="text-[11px] text-slate-400 py-1">目前無任何字卡</p>' : ''}
+                        ${Object.entries(cards).map(([char, qty]) => qty > 0 ? `
+                            <span class="bg-pink-100 text-pink-700 text-[11px] px-2.5 py-1 rounded-xl font-bold border border-pink-200">
+                                ${char} × ${qty}
+                            </span>
+                        ` : '').join('')}
                     </div>
                 </div>
             `;
 
             document.getElementById('modal-detail-content').innerHTML = contentHtml;
+            renderModalWalletTransactions('ALL');
             document.getElementById('member-detail-modal').classList.remove('hidden');
         }
 
@@ -701,25 +958,6 @@
             document.getElementById('admin-pwd').value = '';
         }
 
-        async function adminAdjustWallet() {
-            const phone = currentlySelectedPhone;
-            const amount = parseInt(document.getElementById('admin-amount').value);
-            const reason = document.getElementById('admin-reason').value.trim() || '官方手動調整';
-
-            if (isNaN(amount)) { alert('請輸入有效金額'); return; }
-
-            const user = allMembers.find(u => u.phone === phone);
-            if (!user) return;
-
-            user.balance += amount;
-            if (!user.wallets) user.wallets = [];
-            user.wallets.push({ type: amount >= 0 ? 'topup' : 'spend', amount, desc: reason, time: new Date().toLocaleString() });
-
-            await _supabase.from('members').update({ balance: user.balance, wallets: user.wallets }).eq('phone', phone);
-            await loadAdminData();
-            alert('加扣款成功！');
-        }
-
         async function adminAdjustPoints() {
             const phone = currentlySelectedPhone;
             const val = parseInt(document.getElementById('admin-point-val').value);
@@ -728,10 +966,10 @@
             const user = allMembers.find(u => u.phone === phone);
             if (!user) return;
 
-            user.points = Math.max(0, user.points + val);
+            user.points = Math.max(0, (user.points || 0) + val);
             await _supabase.from('members').update({ points: user.points }).eq('phone', phone);
             await loadAdminData();
-            alert('點數調整成功！');
+            alert('點數餘額調整成功！');
         }
 
         async function togglePrizeStatus(phone, prizeIdx) {
