@@ -99,11 +99,11 @@
                     <div id="selected-member-balance-preview" class="mt-2 grid grid-cols-2 gap-2 text-[11px]"></div>
                 </div>
 
-                <!-- 錢包加扣款（下拉選單 + 優先扣不可提領 + 允許扣成負數） -->
+                <!-- 錢包加扣款 -->
                 <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
                     <div class="flex justify-between items-center mb-2.5">
                         <h3 class="text-xs font-bold text-slate-800">💰 錢包加扣款操作</h3>
-                        <span class="text-[10px] text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded font-bold">優先扣不可提領・可為負</span>
+                        <span class="text-[10px] text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded font-bold">超扣負數記不可提領</span>
                     </div>
                     <div class="space-y-2.5">
                         <div class="grid grid-cols-2 gap-2">
@@ -111,8 +111,8 @@
                                 <label class="text-[11px] text-slate-500 font-medium">操作類型</label>
                                 <select id="admin-tx-type" class="w-full mt-1 px-3 py-2 bg-slate-50 border rounded-xl text-xs font-bold text-slate-800 outline-none">
                                     <option value="儲值">➕ 儲值 (入不可提領)</option>
-                                    <option value="抽賞">➖ 抽賞 (扣款・可負)</option>
-                                    <option value="消費">➖ 消費 (扣款・可負)</option>
+                                    <option value="抽賞">➖ 抽賞 (扣款)</option>
+                                    <option value="消費">➖ 消費 (扣款)</option>
                                     <option value="提領結算">💵 提領結算 (扣可提領)</option>
                                 </select>
                             </div>
@@ -252,7 +252,6 @@
         let selectedShippingMemberFilter = 'ALL';
         let currentModalUserPhone = null;
 
-        // 取得會員拆分金額（支援負數餘額與舊資料結構相容）
         function getUserBalances(u) {
             const wBal = u.withdrawable_balance !== undefined && u.withdrawable_balance !== null ? Number(u.withdrawable_balance) : 0;
             const nwBal = (u.non_withdrawable_balance !== undefined && u.non_withdrawable_balance !== null)
@@ -265,7 +264,6 @@
             };
         }
 
-        // 從交易時間字串解析出 YYYY-MM 供月份篩選
         function extractYearMonth(timeStr) {
             if (!timeStr) return '未知月份';
             const match = timeStr.match(/(\d{4})[\/\-](\d{1,2})/);
@@ -504,7 +502,9 @@
             }
         }
 
-        // 錢包加扣款（優先扣除不可提領金額；抽賞/消費若總額不足仍可扣款並變為負數）
+        // 錢包加扣款：
+        // 1. 抽賞/消費：優先扣不可提領；若還有剩餘且可提領有正額，再扣可提領；若兩者皆無正額，剩餘差額扣在不可提領（可變為負數）。
+        // 2. 提領結算：直接扣可提領（可提領不足則提醒攔截）。
         async function adminAdjustWallet() {
             const phone = currentlySelectedPhone;
             const txType = document.getElementById('admin-tx-type').value;
@@ -538,27 +538,38 @@
                 signedAmount = -rawAmount;
                 detailNote = '扣除可提領';
             } else {
-                // 「抽賞」或「消費」：優先扣不可提領，不足部分扣可提領（可變為負數）
-                if (newNonWithdrawable >= rawAmount) {
-                    newNonWithdrawable -= rawAmount;
-                    detailNote = `扣不可提領 $${rawAmount}`;
-                } else if (newNonWithdrawable > 0) {
-                    const deductNW = newNonWithdrawable;
-                    const deductW = rawAmount - deductNW;
-                    newNonWithdrawable = 0;
-                    newWithdrawable -= deductW;
-                    detailNote = `扣不可提領 $${deductNW} + 可提領 $${deductW}`;
-                } else {
-                    // 不可提領為 0 或已為負數時，直接從可提領扣除（允許變為負數）
-                    newWithdrawable -= rawAmount;
-                    detailNote = `扣可提領 $${rawAmount}`;
+                let remaining = rawAmount;
+                const notes = [];
+
+                // 第一步：先扣不可提領（若原本為正數，最多扣到 0）
+                if (newNonWithdrawable > 0) {
+                    const takeNW = Math.min(newNonWithdrawable, remaining);
+                    newNonWithdrawable -= takeNW;
+                    remaining -= takeNW;
+                    notes.push(`扣不可提領 $${takeNW}`);
                 }
+
+                // 第二步：若仍有扣款金額且可提領為正數，再扣可提領（最多扣到 0）
+                if (remaining > 0 && newWithdrawable > 0) {
+                    const takeW = Math.min(newWithdrawable, remaining);
+                    newWithdrawable -= takeW;
+                    remaining -= takeW;
+                    notes.push(`扣可提領 $${takeW}`);
+                }
+
+                // 第三步：若兩者皆已無可用正額但仍有未扣足金額，直接扣在不可提領（變為負數）
+                if (remaining > 0) {
+                    newNonWithdrawable -= remaining;
+                    notes.push(`超扣不可提領 $${remaining}`);
+                }
+
+                detailNote = notes.join(' + ');
                 signedAmount = -rawAmount;
             }
 
             const newTotal = newNonWithdrawable + newWithdrawable;
-            if (newTotal < 0 && signedAmount < 0) {
-                detailNote += ` (錢包已為負數: $${newTotal.toLocaleString()})`;
+            if (newNonWithdrawable < 0 && signedAmount < 0) {
+                detailNote += ` (不可提領為負: $${newNonWithdrawable.toLocaleString()})`;
             }
 
             const descText = customReason
